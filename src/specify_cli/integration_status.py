@@ -90,6 +90,15 @@ def _safe_manifest_file(
     return candidate
 
 
+def _is_safe_manifest_key(key: str) -> bool:
+    if key in {"", ".", ".."}:
+        return False
+    if "/" in key or "\\" in key:
+        return False
+    key_path = Path(key)
+    return not key_path.is_absolute() and key_path.name == key
+
+
 def _manifest_file_status(
     manifest: IntegrationManifest,
     project_root_resolved: Path,
@@ -279,6 +288,19 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
 
     for key in manifest_keys:
         owner = _manifest_owner(key)
+        if not _is_safe_manifest_key(key):
+            findings.append(
+                _finding(
+                    "error",
+                    "integration-key-invalid",
+                    f"Integration key {key!r} cannot be used as a manifest filename.",
+                    integration=key,
+                    path=INTEGRATION_JSON,
+                    suggestion=f"Fix {INTEGRATION_JSON}, then reinstall the integration.",
+                )
+            )
+            continue
+
         manifest_path = project_root / ".specify" / "integrations" / f"{key}.manifest.json"
         if not manifest_path.exists():
             findings.append(

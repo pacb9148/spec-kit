@@ -380,6 +380,35 @@ class TestIntegrationStatus:
         assert "unsafe-multi-install" in result.output
         assert "Multi-install safe: no" in result.output
 
+    def test_status_rejects_unsafe_integration_keys_before_manifest_lookup(self, tmp_path):
+        project = _init_project(tmp_path, "claude")
+        state_path = project / ".specify" / "integration.json"
+        unsafe_key = "../../../escape"
+        state_path.write_text(
+            json.dumps({
+                "integration": unsafe_key,
+                "default_integration": unsafe_key,
+                "installed_integrations": [unsafe_key],
+            }),
+            encoding="utf-8",
+        )
+        outside_manifest = tmp_path / "escape.manifest.json"
+        outside_manifest.write_text(
+            json.dumps({"integration": unsafe_key, "files": {}}),
+            encoding="utf-8",
+        )
+
+        result = _run_in_project(project, ["integration", "status", "--json"])
+
+        assert result.exit_code != 0
+        payload = json.loads(result.output)
+        assert unsafe_key not in payload["manifests"]
+        assert any(
+            item["code"] == "integration-key-invalid"
+            and item["integration"] == unsafe_key
+            for item in payload["findings"]
+        )
+
     def test_status_reports_managed_file_collisions(self, tmp_path):
         from specify_cli.integrations.manifest import IntegrationManifest
 
