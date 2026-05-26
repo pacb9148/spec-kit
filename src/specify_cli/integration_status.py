@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+import hashlib
 from pathlib import Path
 from typing import Any
 
@@ -11,10 +11,10 @@ from .integration_state import (
     IntegrationReadError,
     default_integration_key,
     installed_integration_keys,
-    try_read_integration_json,
+    try_read_integration_json_with_raw,
 )
 from .integrations import INTEGRATION_REGISTRY
-from .integrations.manifest import IntegrationManifest, _sha256
+from .integrations.manifest import IntegrationManifest
 
 _MANIFEST_READ_ERRORS = (ValueError, FileNotFoundError, OSError, UnicodeDecodeError)
 _SHARED_MANIFEST_KEY = "speckit"
@@ -66,13 +66,25 @@ def _integration_state_error_message(error: IntegrationReadError) -> str:
     return f"Could not inspect {INTEGRATION_JSON}."
 
 
-def _safe_manifest_file(project_root: Path, rel: str) -> Path | None:
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(8192), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _safe_manifest_file(
+    project_root: Path,
+    project_root_resolved: Path,
+    rel: str,
+) -> Path | None:
     rel_path = Path(rel)
     if rel_path.is_absolute() or ".." in rel_path.parts:
         return None
     candidate = project_root / rel_path
     try:
-        candidate.parent.resolve(strict=False).relative_to(project_root.resolve())
+        candidate.parent.resolve(strict=False).relative_to(project_root_resolved)
     except (OSError, ValueError):
         return None
     return candidate
@@ -80,6 +92,7 @@ def _safe_manifest_file(project_root: Path, rel: str) -> Path | None:
 
 def _manifest_file_status(
     manifest: IntegrationManifest,
+    project_root_resolved: Path,
 ) -> tuple[list[str], list[str], list[str], list[str]]:
     missing: list[str] = []
     modified: list[str] = []
@@ -87,7 +100,7 @@ def _manifest_file_status(
     valid: list[str] = []
 
     for rel, expected_hash in manifest.files.items():
-        path = _safe_manifest_file(manifest.project_root, rel)
+        path = _safe_manifest_file(manifest.project_root, project_root_resolved, rel)
         if path is None:
             invalid.append(rel)
             continue
@@ -99,7 +112,7 @@ def _manifest_file_status(
             modified.append(rel)
             continue
         try:
-            if _sha256(path) != expected_hash:
+            if _sha256_file(path) != expected_hash:
                 modified.append(rel)
         except OSError:
             modified.append(rel)
@@ -107,8 +120,7 @@ def _manifest_file_status(
     return missing, modified, invalid, valid
 
 
-def _default_not_installed_from_raw_state(project_root: Path) -> str | None:
-    raw_state = json.loads((project_root / INTEGRATION_JSON).read_text(encoding="utf-8"))
+def _default_not_installed_from_raw_state(raw_state: dict[str, Any]) -> str | None:
     if not isinstance(raw_state.get("installed_integrations"), list):
         return None
 
@@ -156,7 +168,8 @@ def _manifest_suggestion(key: str, default_key: str | None) -> str:
 def build_integration_status_report(project_root: Path) -> dict[str, Any]:
     """Return a machine-readable integration status report for *project_root*."""
     findings: list[dict[str, str]] = []
-    state, error = try_read_integration_json(project_root)
+    project_root_resolved = project_root.resolve()
+    state, raw_state, error = try_read_integration_json_with_raw(project_root)
     if error is not None:
         findings.append(
             _finding(
@@ -181,7 +194,10 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
         )
         return _build_report(None, [], findings, {}, True)
 
-    default_key = default_integration_key(state)
+    assert raw_state is not None
+    raw_default_key = default_integration_key(raw_state)
+    raw_installed_keys = installed_integration_keys(raw_state)
+    default_key = raw_default_key or default_integration_key(state)
     installed_keys = installed_integration_keys(state)
     if not installed_keys:
         findings.append(
@@ -194,7 +210,8 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
         )
         return _build_report(default_key, installed_keys, findings, {}, True)
 
-    if default_key is None:
+    if raw_installed_keys and raw_default_key is None:
+        default_key = None
         findings.append(
             _finding(
                 "error",
@@ -204,7 +221,7 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
             )
         )
 
-    raw_default_not_installed = _default_not_installed_from_raw_state(project_root)
+    raw_default_not_installed = _default_not_installed_from_raw_state(raw_state)
     if raw_default_not_installed:
         findings.append(
             _finding(
@@ -301,7 +318,10 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
             )
             continue
 
-        missing, modified, invalid, valid_files = _manifest_file_status(manifest)
+        missing, modified, invalid, valid_files = _manifest_file_status(
+            manifest,
+            project_root_resolved,
+        )
         manifest_summaries[key] = _manifest_summary(
             manifest_path,
             project_root,

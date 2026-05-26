@@ -182,6 +182,46 @@ class TestIntegrationStatus:
         assert "integration-state-missing" in result.output
         assert ".specify/integration.json is missing" in result.output
 
+    def test_status_json_reports_no_installed_integrations_as_warning(self, tmp_path):
+        project = _init_project(tmp_path, "copilot")
+        state_path = project / ".specify" / "integration.json"
+        state_path.write_text(
+            json.dumps({
+                "version": "test",
+                "integration_state_schema": 1,
+                "installed_integrations": [],
+            }),
+            encoding="utf-8",
+        )
+
+        result = _run_in_project(project, ["integration", "status", "--json"])
+
+        assert result.exit_code == 0
+        payload = json.loads(result.output)
+        assert payload["status"] == "warning"
+        assert payload["installed_integrations"] == []
+        assert payload["findings"][0]["code"] == "no-installed-integrations"
+
+    def test_status_json_reports_missing_default_integration_as_error(self, tmp_path):
+        project = _init_project(tmp_path, "claude")
+        state_path = project / ".specify" / "integration.json"
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        state.pop("default_integration", None)
+        state.pop("integration", None)
+        state["installed_integrations"] = ["claude"]
+        state_path.write_text(json.dumps(state), encoding="utf-8")
+
+        result = _run_in_project(project, ["integration", "status", "--json"])
+
+        assert result.exit_code != 0
+        payload = json.loads(result.output)
+        assert payload["status"] == "error"
+        assert payload["default_integration"] is None
+        assert any(
+            item["code"] == "default-integration-missing"
+            for item in payload["findings"]
+        )
+
     def test_status_reports_default_integration_not_installed(self, tmp_path):
         project = _init_project(tmp_path, "claude")
         state_path = project / ".specify" / "integration.json"
