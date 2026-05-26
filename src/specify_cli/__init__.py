@@ -41,6 +41,7 @@ import typer
 from rich.panel import Panel
 from rich.live import Live
 from rich.align import Align
+from rich.markup import escape as _rich_escape
 from rich.table import Table
 from .integration_runtime import (
     invoke_separator_for_integration as _invoke_separator_for_integration,
@@ -1623,14 +1624,17 @@ def _print_integration_status_report(report: dict[str, Any]) -> None:
         "error": "[red]ERROR[/red]",
     }.get(status, status.upper())
     installed = report.get("installed_integrations") or []
+    installed_display = ", ".join(_rich_escape(str(item)) for item in installed)
 
     console.print(f"Integration status: {status_label}")
-    console.print(f"Default integration: {report.get('default_integration') or 'none'}")
-    console.print(f"Installed integrations: {', '.join(installed) if installed else 'none'}")
+    console.print(
+        f"Default integration: {_rich_escape(str(report.get('default_integration') or 'none'))}"
+    )
+    console.print(f"Installed integrations: {installed_display if installed else 'none'}")
     console.print(f"Multi-install safe: {'yes' if report.get('multi_install_safe') else 'no'}")
     console.print(
         f"Shared templates target alignment: "
-        f"{report.get('shared_templates_target_alignment') or 'none'}"
+        f"{_rich_escape(str(report.get('shared_templates_target_alignment') or 'none'))}"
     )
     console.print(f"Modified managed files: {report.get('modified_managed_files', 0)}")
     console.print(f"Missing managed files: {report.get('missing_managed_files', 0)}")
@@ -1649,12 +1653,18 @@ def _print_integration_status_report(report: dict[str, Any]) -> None:
             "error": "[red]error[/red]",
             "warning": "[yellow]warning[/yellow]",
         }.get(severity, severity)
-        prefix = f"- {severity_label} {item.get('code', '')}"
+        prefix = f"- {severity_label} {_rich_escape(str(item.get('code', '')))}"
         if item.get("integration"):
-            prefix += f" ({item['integration']})"
-        console.print(f"{prefix}: {item.get('message', '')}", soft_wrap=True)
+            prefix += f" ({_rich_escape(str(item['integration']))})"
+        console.print(
+            f"{prefix}: {_rich_escape(str(item.get('message', '')))}",
+            soft_wrap=True,
+        )
         if item.get("suggestion"):
-            console.print(f"  Suggestion: {item['suggestion']}", soft_wrap=True)
+            console.print(
+                f"  Suggestion: {_rich_escape(str(item['suggestion']))}",
+                soft_wrap=True,
+            )
 
 
 @integration_app.command("status")
