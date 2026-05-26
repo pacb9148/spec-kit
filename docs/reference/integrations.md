@@ -123,19 +123,19 @@ specify integration upgrade [<key>]
 
 Reinstalls an installed integration with updated templates and commands (e.g., after upgrading Spec Kit). Defaults to the default integration; if a key is provided, it must be one of the installed integrations. Detects locally modified files and blocks the upgrade unless `--force` is used. Stale files from the previous install that are no longer needed are removed automatically. Shared templates stay aligned with the default integration even when upgrading a non-default integration.
 
-## Diagnose Integration State
+## Report Integration Status
 
 ```bash
-specify integration doctor
-specify integration doctor --json
+specify integration status
+specify integration status --json
 ```
 
-Inspects the current project's integration state without changing files. The
-diagnostic report includes the default integration, installed integrations,
+Reports the current project's integration status without changing files. The
+status report includes the default integration, installed integrations,
 multi-install safety, missing managed files, modified managed files, invalid
 manifest paths, shared Spec Kit infrastructure health, unchecked manifests, and
 the target integration for default-sensitive shared templates. The JSON form is
-intended for CI and coding agents that need stable machine-readable diagnostics.
+intended for CI and coding agents that need stable machine-readable status data.
 
 ## Integration-Specific Options
 

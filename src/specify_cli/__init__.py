@@ -1615,7 +1615,7 @@ def integration_list(
         console.print("Install one with: [cyan]specify integration install <key>[/cyan]")
 
 
-def _print_integration_doctor_report(report: dict[str, Any]) -> None:
+def _print_integration_status_report(report: dict[str, Any]) -> None:
     status = report["status"]
     status_label = {
         "ok": "[green]OK[/green]",
@@ -1624,7 +1624,7 @@ def _print_integration_doctor_report(report: dict[str, Any]) -> None:
     }.get(status, status.upper())
     installed = report.get("installed_integrations") or []
 
-    console.print(f"Integration state: {status_label}")
+    console.print(f"Integration status: {status_label}")
     console.print(f"Default integration: {report.get('default_integration') or 'none'}")
     console.print(f"Installed integrations: {', '.join(installed) if installed else 'none'}")
     console.print(f"Multi-install safe: {'yes' if report.get('multi_install_safe') else 'no'}")
@@ -1657,24 +1657,24 @@ def _print_integration_doctor_report(report: dict[str, Any]) -> None:
             console.print(f"  Suggestion: {item['suggestion']}", soft_wrap=True)
 
 
-@integration_app.command("doctor")
-def integration_doctor(
+@integration_app.command("status")
+def integration_status(
     json_output: bool = typer.Option(
         False,
         "--json",
-        help="Emit machine-readable integration diagnostics.",
+        help="Emit machine-readable integration status.",
     ),
 ):
-    """Diagnose the current project's integration state without changing files."""
-    from .integration_doctor import diagnose_integration_project
+    """Report the current project's integration status without changing files."""
+    from .integration_status import build_integration_status_report
 
     project_root = _require_specify_project()
-    report = diagnose_integration_project(project_root)
+    report = build_integration_status_report(project_root)
 
     if json_output:
         typer.echo(json.dumps(report, indent=2))
     else:
-        _print_integration_doctor_report(report)
+        _print_integration_status_report(report)
 
     if report["status"] == "error":
         raise typer.Exit(1)

@@ -1,4 +1,4 @@
-"""Read-only diagnostics for project integration state."""
+"""Read-only status reporting for project integration state."""
 
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ def _safe_manifest_file(project_root: Path, rel: str) -> Path | None:
     return candidate
 
 
-def _manifest_file_diagnostics(
+def _manifest_file_status(
     manifest: IntegrationManifest,
 ) -> tuple[list[str], list[str], list[str], list[str]]:
     missing: list[str] = []
@@ -153,8 +153,8 @@ def _manifest_suggestion(key: str, default_key: str | None) -> str:
     return f"Run `specify integration upgrade {key}` or reinstall the integration."
 
 
-def diagnose_integration_project(project_root: Path) -> dict[str, Any]:
-    """Return a machine-readable integration health report for *project_root*."""
+def build_integration_status_report(project_root: Path) -> dict[str, Any]:
+    """Return a machine-readable integration status report for *project_root*."""
     findings: list[dict[str, str]] = []
     state, error = try_read_integration_json(project_root)
     if error is not None:
@@ -301,7 +301,7 @@ def diagnose_integration_project(project_root: Path) -> dict[str, Any]:
             )
             continue
 
-        missing, modified, invalid, valid_files = _manifest_file_diagnostics(manifest)
+        missing, modified, invalid, valid_files = _manifest_file_status(manifest)
         manifest_summaries[key] = _manifest_summary(
             manifest_path,
             project_root,
