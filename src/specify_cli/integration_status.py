@@ -236,7 +236,6 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
                 suggestion="Run `specify integration install <key>` to install one.",
             )
         )
-        return _build_report(default_key, installed_keys, findings, {}, True)
 
     if raw_installed_keys and raw_default_key is None:
         default_key = None
@@ -321,7 +320,9 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
             continue
 
         manifest_path = project_root / ".specify" / "integrations" / f"{key}.manifest.json"
-        if not manifest_path.exists():
+        try:
+            manifest = IntegrationManifest.load(key, project_root)
+        except FileNotFoundError:
             findings.append(
                 _finding(
                     "error",
@@ -338,9 +339,6 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
                 readable=False,
             )
             continue
-
-        try:
-            manifest = IntegrationManifest.load(key, project_root)
         except _MANIFEST_READ_ERRORS as exc:
             manifest_summaries[key] = _manifest_summary(
                 manifest_path,

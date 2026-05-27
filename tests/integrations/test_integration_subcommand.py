@@ -216,6 +216,38 @@ class TestIntegrationStatus:
         assert payload["status"] == "warning"
         assert payload["installed_integrations"] == []
         assert payload["findings"][0]["code"] == "no-installed-integrations"
+        assert "speckit" in payload["manifests"]
+        assert payload["manifests"]["speckit"]["readable"] is True
+
+    def test_status_checks_shared_manifest_when_no_integrations_installed(self, tmp_path):
+        project = _init_project(tmp_path, "copilot")
+        state_path = project / ".specify" / "integration.json"
+        state_path.write_text(
+            json.dumps({
+                "version": "test",
+                "integration_state_schema": 1,
+                "installed_integrations": [],
+            }),
+            encoding="utf-8",
+        )
+        (project / ".specify" / "integrations" / "speckit.manifest.json").unlink()
+
+        result = _run_in_project(project, ["integration", "status", "--json"])
+
+        assert result.exit_code != 0
+        payload = json.loads(result.output)
+        assert payload["status"] == "error"
+        assert payload["installed_integrations"] == []
+        assert payload["unchecked_manifests"] == 1
+        assert any(
+            item["code"] == "no-installed-integrations"
+            for item in payload["findings"]
+        )
+        assert any(
+            item["code"] == "manifest-missing"
+            and item["integration"] == "speckit"
+            for item in payload["findings"]
+        )
 
     def test_status_json_reports_missing_default_integration_as_error(self, tmp_path):
         project = _init_project(tmp_path, "claude")
