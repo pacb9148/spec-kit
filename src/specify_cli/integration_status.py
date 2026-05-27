@@ -9,6 +9,7 @@ from typing import Any
 
 from .integration_state import (
     INTEGRATION_JSON,
+    INTEGRATION_STATE_SCHEMA,
     IntegrationReadError,
     default_integration_key,
     installed_integration_keys,
@@ -71,7 +72,7 @@ def _integration_state_error_message(error: IntegrationReadError) -> str:
     if error.kind == "schema_too_new":
         return (
             f"{INTEGRATION_JSON} uses integration state schema {error.schema}, "
-            "which is newer than this CLI supports."
+            f"which is newer than this CLI supports; supported schema: {INTEGRATION_STATE_SCHEMA}."
         )
     return f"Could not inspect {INTEGRATION_JSON}."
 
@@ -224,6 +225,8 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
     raw_installed_keys = installed_integration_keys(raw_state)
     default_key = raw_default_key or default_integration_key(state)
     installed_keys = installed_integration_keys(state)
+    raw_installed_is_list = isinstance(raw_state.get("installed_integrations"), list)
+    check_installed_keys = raw_installed_keys if raw_installed_is_list else installed_keys
     if not installed_keys:
         findings.append(
             _finding(
@@ -261,9 +264,9 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
             )
         )
 
-    known_installed = [key for key in installed_keys if key in INTEGRATION_REGISTRY]
+    known_installed = [key for key in check_installed_keys if key in INTEGRATION_REGISTRY]
     unknown_installed: list[str] = []
-    for key in installed_keys:
+    for key in check_installed_keys:
         if key not in INTEGRATION_REGISTRY:
             unknown_installed.append(key)
             findings.append(
@@ -280,10 +283,10 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
         key for key in known_installed
         if not getattr(INTEGRATION_REGISTRY[key], "multi_install_safe", False)
     ]
-    if len(installed_keys) > 1:
+    if len(check_installed_keys) > 1:
         unsafe.extend(unknown_installed)
 
-    if len(installed_keys) > 1 and unsafe:
+    if len(check_installed_keys) > 1 and unsafe:
         findings.append(
             _finding(
                 "error",
@@ -298,7 +301,7 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
 
     manifest_files_by_path: dict[str, list[str]] = {}
     manifest_summaries: dict[str, dict[str, Any]] = {}
-    manifest_keys = list(installed_keys)
+    manifest_keys = list(check_installed_keys)
     if _SHARED_MANIFEST_KEY not in manifest_keys:
         manifest_keys.append(_SHARED_MANIFEST_KEY)
 
@@ -416,7 +419,7 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
                 )
             )
 
-    multi_install_safe = not (len(installed_keys) > 1 and unsafe)
+    multi_install_safe = not (len(check_installed_keys) > 1 and unsafe)
     return _build_report(default_key, installed_keys, findings, manifest_summaries, multi_install_safe)
 
 

@@ -172,6 +172,21 @@ class TestIntegrationStatus:
         assert "invalid JSON" in result.output
         assert "Traceback" not in result.output
 
+    def test_status_reports_supported_schema_for_newer_integration_state(self, tmp_path):
+        project = _init_project(tmp_path, "copilot")
+        state_path = project / ".specify" / "integration.json"
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        state["integration_state_schema"] = 99
+        state_path.write_text(json.dumps(state), encoding="utf-8")
+
+        result = _run_in_project(project, ["integration", "status", "--json"])
+
+        assert result.exit_code != 0
+        payload = json.loads(result.output)
+        assert payload["findings"][0]["code"] == "integration-state-unreadable"
+        assert "schema 99" in payload["findings"][0]["message"]
+        assert "supported schema: 1" in payload["findings"][0]["message"]
+
     def test_status_reports_missing_integration_json(self, tmp_path):
         project = _init_project(tmp_path, "copilot")
         (project / ".specify" / "integration.json").unlink()
@@ -231,11 +246,22 @@ class TestIntegrationStatus:
         state["installed_integrations"] = ["claude"]
         state_path.write_text(json.dumps(state), encoding="utf-8")
 
-        result = _run_in_project(project, ["integration", "status"])
+        result = _run_in_project(project, ["integration", "status", "--json"])
 
         assert result.exit_code != 0
-        assert "default-integration-not-installed" in result.output
-        assert "Default integration 'codex' is not listed" in result.output
+        payload = json.loads(result.output)
+        assert payload["default_integration"] == "codex"
+        assert payload["installed_integrations"] == ["codex", "claude"]
+        assert any(
+            item["code"] == "default-integration-not-installed"
+            and "Default integration 'codex' is not listed" in item["message"]
+            for item in payload["findings"]
+        )
+        assert "codex" not in payload["manifests"]
+        assert not any(
+            item["code"] == "manifest-missing" and item.get("integration") == "codex"
+            for item in payload["findings"]
+        )
 
     def test_status_reports_missing_manifest(self, tmp_path):
         project = _init_project(tmp_path, "copilot")
