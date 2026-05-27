@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 from pathlib import Path
 
 import pytest
@@ -47,6 +48,32 @@ def _write_invalid_manifest(project, key):
     manifest = project / ".specify" / "integrations" / f"{key}.manifest.json"
     manifest.write_bytes(b"\xff\xfe\x00")
     return manifest
+
+
+def _copy_project_template(tmp_path, template):
+    project = tmp_path / "proj"
+    shutil.copytree(template, project)
+    return project
+
+
+@pytest.fixture(scope="module")
+def status_copilot_template(tmp_path_factory):
+    return _init_project(tmp_path_factory.mktemp("status-copilot"), "copilot")
+
+
+@pytest.fixture(scope="module")
+def status_claude_template(tmp_path_factory):
+    return _init_project(tmp_path_factory.mktemp("status-claude"), "claude")
+
+
+@pytest.fixture
+def copilot_project(tmp_path, status_copilot_template):
+    return _copy_project_template(tmp_path, status_copilot_template)
+
+
+@pytest.fixture
+def claude_project(tmp_path, status_claude_template):
+    return _copy_project_template(tmp_path, status_claude_template)
 
 
 def _integration_list_row_cells(output: str, key: str) -> list[str]:
@@ -137,9 +164,8 @@ class TestIntegrationStatus:
         assert result.exit_code != 0
         assert "Not a spec-kit project" in result.output
 
-    def test_status_reports_healthy_project(self, tmp_path):
-        project = _init_project(tmp_path, "copilot")
-        result = _run_in_project(project, ["integration", "status"])
+    def test_status_reports_healthy_project(self, copilot_project):
+        result = _run_in_project(copilot_project, ["integration", "status"])
 
         assert result.exit_code == 0
         assert "Integration status: OK" in result.output
@@ -149,38 +175,37 @@ class TestIntegrationStatus:
         assert "Modified managed files: 0" in result.output
         assert "Missing managed files: 0" in result.output
 
-    def test_status_json_reports_healthy_project(self, tmp_path):
-        project = _init_project(tmp_path, "copilot")
-        result = _run_in_project(project, ["integration", "status", "--json"])
+    def test_status_json_reports_healthy_project(self, copilot_project):
+        result = _run_in_project(copilot_project, ["integration", "status", "--json"])
 
         assert result.exit_code == 0
         payload = json.loads(result.output)
         assert payload["status"] == "ok"
         assert payload["default_integration"] == "copilot"
         assert payload["installed_integrations"] == ["copilot"]
+        assert payload["recorded_installed_integrations"] == ["copilot"]
+        assert payload["manifest_checked_integrations"] == ["copilot"]
         assert payload["shared_templates_target_alignment"] == "copilot"
         assert "shared_templates_aligned_to" not in payload
         assert payload["findings"] == []
 
-    def test_status_reports_invalid_integration_json(self, tmp_path):
-        project = _init_project(tmp_path, "copilot")
-        (project / ".specify" / "integration.json").write_text("{", encoding="utf-8")
+    def test_status_reports_invalid_integration_json(self, copilot_project):
+        (copilot_project / ".specify" / "integration.json").write_text("{", encoding="utf-8")
 
-        result = _run_in_project(project, ["integration", "status"])
+        result = _run_in_project(copilot_project, ["integration", "status"])
 
         assert result.exit_code != 0
         assert "integration-state-unreadable" in result.output
         assert "invalid JSON" in result.output
         assert "Traceback" not in result.output
 
-    def test_status_reports_supported_schema_for_newer_integration_state(self, tmp_path):
-        project = _init_project(tmp_path, "copilot")
-        state_path = project / ".specify" / "integration.json"
+    def test_status_reports_supported_schema_for_newer_integration_state(self, copilot_project):
+        state_path = copilot_project / ".specify" / "integration.json"
         state = json.loads(state_path.read_text(encoding="utf-8"))
         state["integration_state_schema"] = 99
         state_path.write_text(json.dumps(state), encoding="utf-8")
 
-        result = _run_in_project(project, ["integration", "status", "--json"])
+        result = _run_in_project(copilot_project, ["integration", "status", "--json"])
 
         assert result.exit_code != 0
         payload = json.loads(result.output)
@@ -188,19 +213,17 @@ class TestIntegrationStatus:
         assert "schema 99" in payload["findings"][0]["message"]
         assert "supported schema: 1" in payload["findings"][0]["message"]
 
-    def test_status_reports_missing_integration_json(self, tmp_path):
-        project = _init_project(tmp_path, "copilot")
-        (project / ".specify" / "integration.json").unlink()
+    def test_status_reports_missing_integration_json(self, copilot_project):
+        (copilot_project / ".specify" / "integration.json").unlink()
 
-        result = _run_in_project(project, ["integration", "status"])
+        result = _run_in_project(copilot_project, ["integration", "status"])
 
         assert result.exit_code != 0
         assert "integration-state-missing" in result.output
         assert ".specify/integration.json is missing" in result.output
 
-    def test_status_json_reports_no_installed_integrations_as_warning(self, tmp_path):
-        project = _init_project(tmp_path, "copilot")
-        state_path = project / ".specify" / "integration.json"
+    def test_status_json_reports_no_installed_integrations_as_warning(self, copilot_project):
+        state_path = copilot_project / ".specify" / "integration.json"
         state_path.write_text(
             json.dumps({
                 "version": "test",
@@ -210,7 +233,7 @@ class TestIntegrationStatus:
             encoding="utf-8",
         )
 
-        result = _run_in_project(project, ["integration", "status", "--json"])
+        result = _run_in_project(copilot_project, ["integration", "status", "--json"])
 
         assert result.exit_code == 0
         payload = json.loads(result.output)
@@ -220,9 +243,8 @@ class TestIntegrationStatus:
         assert "speckit" in payload["manifests"]
         assert payload["manifests"]["speckit"]["readable"] is True
 
-    def test_status_checks_shared_manifest_when_no_integrations_installed(self, tmp_path):
-        project = _init_project(tmp_path, "copilot")
-        state_path = project / ".specify" / "integration.json"
+    def test_status_checks_shared_manifest_when_no_integrations_installed(self, copilot_project):
+        state_path = copilot_project / ".specify" / "integration.json"
         state_path.write_text(
             json.dumps({
                 "version": "test",
@@ -231,9 +253,9 @@ class TestIntegrationStatus:
             }),
             encoding="utf-8",
         )
-        (project / ".specify" / "integrations" / "speckit.manifest.json").unlink()
+        (copilot_project / ".specify" / "integrations" / "speckit.manifest.json").unlink()
 
-        result = _run_in_project(project, ["integration", "status", "--json"])
+        result = _run_in_project(copilot_project, ["integration", "status", "--json"])
 
         assert result.exit_code != 0
         payload = json.loads(result.output)
@@ -250,16 +272,15 @@ class TestIntegrationStatus:
             for item in payload["findings"]
         )
 
-    def test_status_json_reports_missing_default_integration_as_error(self, tmp_path):
-        project = _init_project(tmp_path, "claude")
-        state_path = project / ".specify" / "integration.json"
+    def test_status_json_reports_missing_default_integration_as_error(self, claude_project):
+        state_path = claude_project / ".specify" / "integration.json"
         state = json.loads(state_path.read_text(encoding="utf-8"))
         state.pop("default_integration", None)
         state.pop("integration", None)
         state["installed_integrations"] = ["claude"]
         state_path.write_text(json.dumps(state), encoding="utf-8")
 
-        result = _run_in_project(project, ["integration", "status", "--json"])
+        result = _run_in_project(claude_project, ["integration", "status", "--json"])
 
         assert result.exit_code != 0
         payload = json.loads(result.output)
@@ -270,21 +291,22 @@ class TestIntegrationStatus:
             for item in payload["findings"]
         )
 
-    def test_status_reports_default_integration_not_installed(self, tmp_path):
-        project = _init_project(tmp_path, "claude")
-        state_path = project / ".specify" / "integration.json"
+    def test_status_reports_default_integration_not_installed(self, claude_project):
+        state_path = claude_project / ".specify" / "integration.json"
         state = json.loads(state_path.read_text(encoding="utf-8"))
         state["default_integration"] = "codex"
         state["integration"] = "codex"
         state["installed_integrations"] = ["claude"]
         state_path.write_text(json.dumps(state), encoding="utf-8")
 
-        result = _run_in_project(project, ["integration", "status", "--json"])
+        result = _run_in_project(claude_project, ["integration", "status", "--json"])
 
         assert result.exit_code != 0
         payload = json.loads(result.output)
         assert payload["default_integration"] == "codex"
-        assert payload["installed_integrations"] == ["claude"]
+        assert payload["installed_integrations"] == ["codex", "claude"]
+        assert payload["recorded_installed_integrations"] == ["claude"]
+        assert payload["manifest_checked_integrations"] == ["claude"]
         assert any(
             item["code"] == "default-integration-not-installed"
             and "Default integration 'codex' is not listed" in item["message"]
@@ -296,21 +318,38 @@ class TestIntegrationStatus:
             for item in payload["findings"]
         )
 
-    def test_status_reports_missing_manifest(self, tmp_path):
-        project = _init_project(tmp_path, "copilot")
-        (project / ".specify" / "integrations" / "copilot.manifest.json").unlink()
+    def test_status_checks_effective_default_manifest_when_raw_installed_is_empty(self, claude_project):
+        state_path = claude_project / ".specify" / "integration.json"
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        state["installed_integrations"] = []
+        state_path.write_text(json.dumps(state), encoding="utf-8")
 
-        result = _run_in_project(project, ["integration", "status"])
+        result = _run_in_project(claude_project, ["integration", "status", "--json"])
+
+        assert result.exit_code != 0
+        payload = json.loads(result.output)
+        assert payload["installed_integrations"] == ["claude"]
+        assert payload["recorded_installed_integrations"] == []
+        assert payload["manifest_checked_integrations"] == ["claude"]
+        assert payload["manifests"]["claude"]["readable"] is True
+        assert any(
+            item["code"] == "default-integration-not-installed"
+            for item in payload["findings"]
+        )
+
+    def test_status_reports_missing_manifest(self, copilot_project):
+        (copilot_project / ".specify" / "integrations" / "copilot.manifest.json").unlink()
+
+        result = _run_in_project(copilot_project, ["integration", "status"])
 
         assert result.exit_code != 0
         assert "manifest-missing" in result.output
         assert "Manifest for integration 'copilot' is missing" in result.output
 
-    def test_status_reports_unreadable_manifest_in_json_summary(self, tmp_path):
-        project = _init_project(tmp_path, "copilot")
-        _write_invalid_manifest(project, "copilot")
+    def test_status_reports_unreadable_manifest_in_json_summary(self, copilot_project):
+        _write_invalid_manifest(copilot_project, "copilot")
 
-        result = _run_in_project(project, ["integration", "status", "--json"])
+        result = _run_in_project(copilot_project, ["integration", "status", "--json"])
 
         assert result.exit_code != 0
         payload = json.loads(result.output)
@@ -319,40 +358,37 @@ class TestIntegrationStatus:
         assert payload["manifests"]["copilot"]["missing_files"] == []
         assert payload["manifests"]["copilot"]["modified_files"] == []
 
-    def test_status_reports_modified_managed_files_without_failing(self, tmp_path):
-        project = _init_project(tmp_path, "copilot")
-        manifest_path = project / ".specify" / "integrations" / "copilot.manifest.json"
+    def test_status_reports_modified_managed_files_without_failing(self, copilot_project):
+        manifest_path = copilot_project / ".specify" / "integrations" / "copilot.manifest.json"
         tracked_files = json.loads(manifest_path.read_text(encoding="utf-8"))["files"]
         first_rel = next(iter(tracked_files))
-        (project / first_rel).write_text("MODIFIED CONTENT\n", encoding="utf-8")
+        (copilot_project / first_rel).write_text("MODIFIED CONTENT\n", encoding="utf-8")
 
-        result = _run_in_project(project, ["integration", "status"])
+        result = _run_in_project(copilot_project, ["integration", "status"])
 
         assert result.exit_code == 0
         assert "Integration status: WARNING" in result.output
         assert "managed-files-modified" in result.output
         assert "Modified managed files: 1" in result.output
 
-    def test_status_reports_missing_managed_files(self, tmp_path):
-        project = _init_project(tmp_path, "copilot")
-        manifest_path = project / ".specify" / "integrations" / "copilot.manifest.json"
+    def test_status_reports_missing_managed_files(self, copilot_project):
+        manifest_path = copilot_project / ".specify" / "integrations" / "copilot.manifest.json"
         tracked_files = json.loads(manifest_path.read_text(encoding="utf-8"))["files"]
         first_rel = next(iter(tracked_files))
-        (project / first_rel).unlink()
+        (copilot_project / first_rel).unlink()
 
-        result = _run_in_project(project, ["integration", "status"])
+        result = _run_in_project(copilot_project, ["integration", "status"])
 
         assert result.exit_code != 0
         assert "managed-files-missing" in result.output
         assert "Missing managed files: 1" in result.output
 
-    def test_status_reports_missing_shared_managed_files(self, tmp_path):
-        project = _init_project(tmp_path, "copilot")
-        shared_file = project / ".specify" / "scripts" / "bash" / "common.sh"
+    def test_status_reports_missing_shared_managed_files(self, copilot_project):
+        shared_file = copilot_project / ".specify" / "scripts" / "bash" / "common.sh"
         assert shared_file.exists()
         shared_file.unlink()
 
-        result = _run_in_project(project, ["integration", "status"])
+        result = _run_in_project(copilot_project, ["integration", "status"])
 
         assert result.exit_code != 0
         assert "managed-files-missing" in result.output
@@ -385,42 +421,40 @@ class TestIntegrationStatus:
         assert invalid == []
         assert valid == ["tracked.md"]
 
-    def test_status_treats_dangling_symlink_as_missing(self, tmp_path):
-        project = _init_project(tmp_path, "copilot")
-        manifest_path = project / ".specify" / "integrations" / "copilot.manifest.json"
+    def test_status_treats_dangling_symlink_as_missing(self, copilot_project):
+        manifest_path = copilot_project / ".specify" / "integrations" / "copilot.manifest.json"
         tracked_files = json.loads(manifest_path.read_text(encoding="utf-8"))["files"]
         first_rel = next(iter(tracked_files))
-        target = project / first_rel
+        target = copilot_project / first_rel
         target.unlink()
         try:
-            target.symlink_to(project / "missing-target")
+            target.symlink_to(copilot_project / "missing-target")
         except OSError as exc:
             pytest.skip(f"symlinks unavailable: {exc}")
 
-        result = _run_in_project(project, ["integration", "status", "--json"])
+        result = _run_in_project(copilot_project, ["integration", "status", "--json"])
 
         assert result.exit_code != 0
         payload = json.loads(result.output)
         assert first_rel in payload["manifests"]["copilot"]["missing_files"]
         assert first_rel not in payload["manifests"]["copilot"]["modified_files"]
 
-    def test_status_reports_unsafe_manifest_paths_without_hashing_them(self, tmp_path):
-        project = _init_project(tmp_path, "copilot")
+    def test_status_reports_unsafe_manifest_paths_without_hashing_them(self, tmp_path, copilot_project):
         outside = tmp_path / "outside"
         outside.mkdir()
         (outside / "secret.txt").write_text("outside project\n", encoding="utf-8")
-        link = project / "outside-link"
+        link = copilot_project / "outside-link"
         try:
             link.symlink_to(outside, target_is_directory=True)
         except OSError as exc:
             pytest.skip(f"symlinks unavailable: {exc}")
 
-        manifest_path = project / ".specify" / "integrations" / "copilot.manifest.json"
+        manifest_path = copilot_project / ".specify" / "integrations" / "copilot.manifest.json"
         manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
         manifest_data["files"]["outside-link/secret.txt"] = "wrong"
         manifest_path.write_text(json.dumps(manifest_data), encoding="utf-8")
 
-        result = _run_in_project(project, ["integration", "status", "--json"])
+        result = _run_in_project(copilot_project, ["integration", "status", "--json"])
 
         assert result.exit_code != 0
         payload = json.loads(result.output)
@@ -428,53 +462,50 @@ class TestIntegrationStatus:
         assert "outside-link/secret.txt" in payload["manifests"]["copilot"]["invalid_files"]
         assert "outside-link/secret.txt" not in payload["manifests"]["copilot"]["modified_files"]
 
-    def test_status_reports_unsafe_multi_install_combination(self, tmp_path):
+    def test_status_reports_unsafe_multi_install_combination(self, copilot_project):
         from specify_cli.integrations.manifest import IntegrationManifest
 
-        project = _init_project(tmp_path, "copilot")
-        state_path = project / ".specify" / "integration.json"
+        state_path = copilot_project / ".specify" / "integration.json"
         state = json.loads(state_path.read_text(encoding="utf-8"))
         state["installed_integrations"] = ["copilot", "claude"]
         state["default_integration"] = "copilot"
         state["integration"] = "copilot"
         state_path.write_text(json.dumps(state), encoding="utf-8")
-        IntegrationManifest("claude", project, version="test").save()
+        IntegrationManifest("claude", copilot_project, version="test").save()
 
-        result = _run_in_project(project, ["integration", "status"])
+        result = _run_in_project(copilot_project, ["integration", "status"])
 
         assert result.exit_code != 0
         assert "unsafe-multi-install" in result.output
         assert "Multi-install safe: no" in result.output
 
-    def test_status_treats_unknown_multi_install_as_unsafe(self, tmp_path):
+    def test_status_treats_unknown_multi_install_as_unsafe(self, claude_project):
         from specify_cli.integrations.manifest import IntegrationManifest
 
-        project = _init_project(tmp_path, "claude")
-        state_path = project / ".specify" / "integration.json"
+        state_path = claude_project / ".specify" / "integration.json"
         state = json.loads(state_path.read_text(encoding="utf-8"))
         state["installed_integrations"] = ["claude", "mystery"]
         state["default_integration"] = "claude"
         state["integration"] = "claude"
         state_path.write_text(json.dumps(state), encoding="utf-8")
-        IntegrationManifest("mystery", project, version="test").save()
+        IntegrationManifest("mystery", claude_project, version="test").save()
 
-        result = _run_in_project(project, ["integration", "status"])
+        result = _run_in_project(claude_project, ["integration", "status"])
 
         assert result.exit_code != 0
         assert "unknown-integration" in result.output
         assert "unsafe-multi-install" in result.output
         assert "Multi-install safe: no" in result.output
 
-    def test_status_gives_actionable_suggestion_for_unknown_manifest(self, tmp_path):
-        project = _init_project(tmp_path, "claude")
-        state_path = project / ".specify" / "integration.json"
+    def test_status_gives_actionable_suggestion_for_unknown_manifest(self, claude_project):
+        state_path = claude_project / ".specify" / "integration.json"
         state = json.loads(state_path.read_text(encoding="utf-8"))
         state["installed_integrations"] = ["mystery"]
         state["default_integration"] = "mystery"
         state["integration"] = "mystery"
         state_path.write_text(json.dumps(state), encoding="utf-8")
 
-        result = _run_in_project(project, ["integration", "status", "--json"])
+        result = _run_in_project(claude_project, ["integration", "status", "--json"])
 
         assert result.exit_code != 0
         payload = json.loads(result.output)
@@ -485,9 +516,8 @@ class TestIntegrationStatus:
         assert "remove the stale integration metadata" in manifest_finding["suggestion"]
         assert "integration upgrade mystery" not in manifest_finding["suggestion"]
 
-    def test_status_rejects_unsafe_integration_keys_before_manifest_lookup(self, tmp_path):
-        project = _init_project(tmp_path, "claude")
-        state_path = project / ".specify" / "integration.json"
+    def test_status_rejects_unsafe_integration_keys_before_manifest_lookup(self, tmp_path, claude_project):
+        state_path = claude_project / ".specify" / "integration.json"
         unsafe_key = "../../../escape"
         state_path.write_text(
             json.dumps({
@@ -503,7 +533,7 @@ class TestIntegrationStatus:
             encoding="utf-8",
         )
 
-        result = _run_in_project(project, ["integration", "status", "--json"])
+        result = _run_in_project(claude_project, ["integration", "status", "--json"])
 
         assert result.exit_code != 0
         payload = json.loads(result.output)
@@ -514,9 +544,8 @@ class TestIntegrationStatus:
             for item in payload["findings"]
         )
 
-    def test_status_rejects_filename_invalid_integration_keys(self, tmp_path):
-        project = _init_project(tmp_path, "claude")
-        state_path = project / ".specify" / "integration.json"
+    def test_status_rejects_filename_invalid_integration_keys(self, claude_project):
+        state_path = claude_project / ".specify" / "integration.json"
         unsafe_key = "bad:key"
         state_path.write_text(
             json.dumps({
@@ -527,7 +556,7 @@ class TestIntegrationStatus:
             encoding="utf-8",
         )
 
-        result = _run_in_project(project, ["integration", "status", "--json"])
+        result = _run_in_project(claude_project, ["integration", "status", "--json"])
 
         assert result.exit_code != 0
         payload = json.loads(result.output)
@@ -537,9 +566,8 @@ class TestIntegrationStatus:
             for item in payload["findings"]
         )
 
-    def test_status_rejects_windows_reserved_integration_keys(self, tmp_path):
-        project = _init_project(tmp_path, "claude")
-        state_path = project / ".specify" / "integration.json"
+    def test_status_rejects_windows_reserved_integration_keys(self, claude_project):
+        state_path = claude_project / ".specify" / "integration.json"
         unsafe_key = "CON"
         state_path.write_text(
             json.dumps({
@@ -550,7 +578,7 @@ class TestIntegrationStatus:
             encoding="utf-8",
         )
 
-        result = _run_in_project(project, ["integration", "status", "--json"])
+        result = _run_in_project(claude_project, ["integration", "status", "--json"])
 
         assert result.exit_code != 0
         payload = json.loads(result.output)
@@ -560,25 +588,24 @@ class TestIntegrationStatus:
             for item in payload["findings"]
         )
 
-    def test_status_reports_managed_file_collisions(self, tmp_path):
+    def test_status_reports_managed_file_collisions(self, claude_project):
         from specify_cli.integrations.manifest import IntegrationManifest
 
-        project = _init_project(tmp_path, "claude")
-        state_path = project / ".specify" / "integration.json"
+        state_path = claude_project / ".specify" / "integration.json"
         state = json.loads(state_path.read_text(encoding="utf-8"))
         state["installed_integrations"] = ["claude", "codex"]
         state["default_integration"] = "claude"
         state["integration"] = "claude"
         state_path.write_text(json.dumps(state), encoding="utf-8")
 
-        claude_manifest = project / ".specify" / "integrations" / "claude.manifest.json"
+        claude_manifest = claude_project / ".specify" / "integrations" / "claude.manifest.json"
         tracked_files = json.loads(claude_manifest.read_text(encoding="utf-8"))["files"]
         shared_rel = next(iter(tracked_files))
-        codex_manifest = IntegrationManifest("codex", project, version="test")
+        codex_manifest = IntegrationManifest("codex", claude_project, version="test")
         codex_manifest.record_existing(shared_rel)
         codex_manifest.save()
 
-        result = _run_in_project(project, ["integration", "status"])
+        result = _run_in_project(claude_project, ["integration", "status"])
 
         assert result.exit_code == 0
         assert "managed-file-collision" in result.output

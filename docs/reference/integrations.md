@@ -135,7 +135,9 @@ status report includes the default integration, installed integrations,
 multi-install safety, missing managed files, modified managed files, invalid
 manifest paths, shared Spec Kit infrastructure health, unchecked manifests, and
 the target integration for default-sensitive shared templates. The JSON form is
-intended for CI and coding agents that need stable machine-readable status data.
+intended for CI and coding agents that need stable machine-readable status data;
+it also reports the raw recorded integrations and the integration manifests that
+were checked when state repair heuristics differ from the recorded file.
 The command exits 0 when the report status is `ok` or `warning`; it exits 1
 only when the report status is `error`.
 

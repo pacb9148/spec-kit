@@ -244,8 +244,12 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
     default_key = raw_default_key or default_integration_key(state)
     installed_keys = installed_integration_keys(state)
     raw_installed_is_list = isinstance(raw_state.get("installed_integrations"), list)
-    check_installed_keys = raw_installed_keys if raw_installed_is_list else installed_keys
-    report_installed_keys = check_installed_keys
+    raw_default_not_installed = _default_not_installed_from_raw_state(raw_state)
+    if raw_installed_is_list and raw_default_not_installed and raw_installed_keys:
+        check_installed_keys = raw_installed_keys
+    else:
+        check_installed_keys = installed_keys
+    recorded_installed_keys = raw_installed_keys if raw_installed_is_list else installed_keys
     if not installed_keys:
         findings.append(
             _finding(
@@ -267,7 +271,6 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
             )
         )
 
-    raw_default_not_installed = _default_not_installed_from_raw_state(raw_state)
     if raw_default_not_installed:
         findings.append(
             _finding(
@@ -439,10 +442,12 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
     multi_install_safe = not (len(check_installed_keys) > 1 and unsafe)
     return _build_report(
         default_key,
-        report_installed_keys,
+        installed_keys,
         findings,
         manifest_summaries,
         multi_install_safe,
+        manifest_checked_keys=check_installed_keys,
+        recorded_installed_keys=recorded_installed_keys,
     )
 
 
@@ -452,6 +457,9 @@ def _build_report(
     findings: list[dict[str, str]],
     manifests: dict[str, dict[str, Any]],
     multi_install_safe: bool,
+    *,
+    manifest_checked_keys: list[str] | None = None,
+    recorded_installed_keys: list[str] | None = None,
 ) -> dict[str, Any]:
     missing_count = sum(len(item.get("missing_files", [])) for item in manifests.values())
     modified_count = sum(len(item.get("modified_files", [])) for item in manifests.values())
@@ -461,6 +469,12 @@ def _build_report(
         "status": _status(findings),
         "default_integration": default_key,
         "installed_integrations": installed_keys,
+        "recorded_installed_integrations": (
+            installed_keys if recorded_installed_keys is None else recorded_installed_keys
+        ),
+        "manifest_checked_integrations": (
+            installed_keys if manifest_checked_keys is None else manifest_checked_keys
+        ),
         "multi_install_safe": multi_install_safe,
         "shared_templates_target_alignment": default_key,
         "missing_managed_files": missing_count,
