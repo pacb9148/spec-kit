@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -131,10 +132,25 @@ def _manifest_file_status(
             invalid.append(rel)
             continue
         valid.append(rel)
-        if not path.exists():
+        try:
+            path_stat = path.lstat()
+        except FileNotFoundError:
             missing.append(rel)
             continue
-        if path.is_symlink() or not path.is_file():
+        except OSError:
+            modified.append(rel)
+            continue
+        if stat.S_ISLNK(path_stat.st_mode):
+            try:
+                path.stat()
+            except FileNotFoundError:
+                missing.append(rel)
+                continue
+            except OSError:
+                pass
+            modified.append(rel)
+            continue
+        if not stat.S_ISREG(path_stat.st_mode):
             modified.append(rel)
             continue
         try:
@@ -188,6 +204,8 @@ def _manifest_suggestion(key: str, default_key: str | None) -> str:
         if default_key and default_key in INTEGRATION_REGISTRY:
             return f"Run `specify integration upgrade {default_key}` to regenerate shared managed files."
         return "Run `specify init --here --force` to regenerate shared managed files."
+    if key not in INTEGRATION_REGISTRY:
+        return f"Upgrade Spec Kit, or remove the stale integration metadata from {INTEGRATION_JSON}."
     return f"Run `specify integration upgrade {key}` or reinstall the integration."
 
 
@@ -227,6 +245,7 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
     installed_keys = installed_integration_keys(state)
     raw_installed_is_list = isinstance(raw_state.get("installed_integrations"), list)
     check_installed_keys = raw_installed_keys if raw_installed_is_list else installed_keys
+    report_installed_keys = check_installed_keys
     if not installed_keys:
         findings.append(
             _finding(
@@ -418,7 +437,13 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
             )
 
     multi_install_safe = not (len(check_installed_keys) > 1 and unsafe)
-    return _build_report(default_key, installed_keys, findings, manifest_summaries, multi_install_safe)
+    return _build_report(
+        default_key,
+        report_installed_keys,
+        findings,
+        manifest_summaries,
+        multi_install_safe,
+    )
 
 
 def _build_report(

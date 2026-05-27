@@ -2,6 +2,7 @@
 
 import json
 import os
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -283,7 +284,7 @@ class TestIntegrationStatus:
         assert result.exit_code != 0
         payload = json.loads(result.output)
         assert payload["default_integration"] == "codex"
-        assert payload["installed_integrations"] == ["codex", "claude"]
+        assert payload["installed_integrations"] == ["claude"]
         assert any(
             item["code"] == "default-integration-not-installed"
             and "Default integration 'codex' is not listed" in item["message"]
@@ -357,6 +358,32 @@ class TestIntegrationStatus:
         assert "managed-files-missing" in result.output
         assert "shared Spec Kit infrastructure" in result.output
         assert "Missing managed files: 1" in result.output
+
+    def test_status_does_not_use_exists_precheck_for_managed_files(self, tmp_path, monkeypatch):
+        from specify_cli.integration_status import _manifest_file_status
+        from specify_cli.integrations.manifest import IntegrationManifest
+
+        project = tmp_path / "proj"
+        project.mkdir()
+        tracked = project / "tracked.md"
+        tracked.write_text("content\n", encoding="utf-8")
+        manifest = IntegrationManifest("test", project, version="test")
+        manifest.record_existing("tracked.md")
+
+        def fail_exists(self):
+            raise AssertionError(f"Path.exists() should not be used for {self}")
+
+        monkeypatch.setattr(Path, "exists", fail_exists)
+
+        missing, modified, invalid, valid = _manifest_file_status(
+            manifest,
+            project.resolve(),
+        )
+
+        assert missing == []
+        assert modified == []
+        assert invalid == []
+        assert valid == ["tracked.md"]
 
     def test_status_treats_dangling_symlink_as_missing(self, tmp_path):
         project = _init_project(tmp_path, "copilot")
@@ -437,6 +464,26 @@ class TestIntegrationStatus:
         assert "unknown-integration" in result.output
         assert "unsafe-multi-install" in result.output
         assert "Multi-install safe: no" in result.output
+
+    def test_status_gives_actionable_suggestion_for_unknown_manifest(self, tmp_path):
+        project = _init_project(tmp_path, "claude")
+        state_path = project / ".specify" / "integration.json"
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        state["installed_integrations"] = ["mystery"]
+        state["default_integration"] = "mystery"
+        state["integration"] = "mystery"
+        state_path.write_text(json.dumps(state), encoding="utf-8")
+
+        result = _run_in_project(project, ["integration", "status", "--json"])
+
+        assert result.exit_code != 0
+        payload = json.loads(result.output)
+        manifest_finding = next(
+            item for item in payload["findings"]
+            if item["code"] == "manifest-missing" and item["integration"] == "mystery"
+        )
+        assert "remove the stale integration metadata" in manifest_finding["suggestion"]
+        assert "integration upgrade mystery" not in manifest_finding["suggestion"]
 
     def test_status_rejects_unsafe_integration_keys_before_manifest_lookup(self, tmp_path):
         project = _init_project(tmp_path, "claude")
