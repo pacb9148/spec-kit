@@ -77,10 +77,9 @@ def try_read_integration_json(
 
     Returns ``(normalized_state, None)`` on success, ``(None, None)`` when the
     file does not exist, or ``(None, error)`` for any parse / validation
-    failure. This is the single low-level reader; both the CLI's loud
-    ``_read_integration_json`` and the workflow engine's silent
-    ``_load_project_integration`` consume it so the schema guard and parse
-    logic cannot drift between them.
+    failure. This helper delegates file I/O and raw JSON validation to
+    ``_read_integration_json_data`` so callers that need raw state can share
+    the same low-level reader instead of duplicating parse logic.
     """
     data, error = _read_integration_json_data(project_root)
     if data is None:

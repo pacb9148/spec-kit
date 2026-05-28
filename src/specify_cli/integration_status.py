@@ -19,7 +19,7 @@ from .integration_state import (
 from .integrations import INTEGRATION_REGISTRY
 from .integrations.manifest import IntegrationManifest
 
-_MANIFEST_READ_ERRORS = (ValueError, FileNotFoundError, OSError, UnicodeDecodeError)
+_MANIFEST_READ_ERRORS = (ValueError, OSError, UnicodeDecodeError)
 _MANIFEST_KEY_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _WINDOWS_RESERVED_MANIFEST_BASENAMES = {
     "CON",
@@ -240,10 +240,14 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
 
     assert raw_state is not None
     raw_default_key = default_integration_key(raw_state)
-    raw_installed_keys = installed_integration_keys(raw_state)
+    raw_installed_is_list = isinstance(raw_state.get("installed_integrations"), list)
+    raw_installed_keys = (
+        installed_integration_keys(raw_state)
+        if raw_installed_is_list
+        else []
+    )
     default_key = raw_default_key or default_integration_key(state)
     installed_keys = installed_integration_keys(state)
-    raw_installed_is_list = isinstance(raw_state.get("installed_integrations"), list)
     raw_default_not_installed = _default_not_installed_from_raw_state(raw_state)
     if raw_installed_is_list and raw_default_not_installed and raw_installed_keys:
         check_installed_keys = raw_installed_keys
