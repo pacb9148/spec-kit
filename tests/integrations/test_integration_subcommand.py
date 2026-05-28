@@ -272,6 +272,7 @@ class TestIntegrationStatus:
         payload = json.loads(result.output)
         assert payload["status"] == "warning"
         assert payload["installed_integrations"] == []
+        assert payload["multi_install_safe"] is None
         assert payload["findings"][0]["code"] == "no-installed-integrations"
         assert "speckit" in payload["manifests"]
         assert payload["manifests"]["speckit"]["readable"] is True

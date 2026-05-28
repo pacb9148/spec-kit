@@ -439,7 +439,7 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
                 )
             )
 
-    multi_install_safe = not (len(check_installed_keys) > 1 and unsafe)
+    multi_install_safe = None if not check_installed_keys else not (len(check_installed_keys) > 1 and unsafe)
     return _build_report(
         default_key,
         installed_keys,

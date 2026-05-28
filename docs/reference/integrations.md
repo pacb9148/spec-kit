@@ -140,8 +140,8 @@ it also reports the raw recorded integrations and the integration manifests that
 were checked when state repair heuristics differ from the recorded file.
 The command exits 0 when the report status is `ok` or `warning`; it exits 1
 only when the report status is `error`. In JSON output, `multi_install_safe`
-is `null` when the integration state is missing or unreadable because safety
-could not be evaluated.
+is `null` when no installed integration set can be evaluated, such as when the
+integration state is missing, unreadable, or records no installed integrations.
 
 ## Integration-Specific Options
 
