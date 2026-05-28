@@ -19,7 +19,7 @@ from .integration_state import (
 from .integrations import INTEGRATION_REGISTRY
 from .integrations.manifest import IntegrationManifest
 
-_MANIFEST_READ_ERRORS = (ValueError, OSError)
+_MANIFEST_READ_ERRORS = (RuntimeError, ValueError, OSError)
 _MANIFEST_KEY_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _WINDOWS_RESERVED_MANIFEST_BASENAMES = {
     "CON",
@@ -111,7 +111,13 @@ def _safe_manifest_file(
     return candidate
 
 
-def _symlink_target_status(path: Path, project_root_resolved: Path) -> str:
+def _tracked_symlink_manifest_status(path: Path, project_root_resolved: Path) -> str:
+    """Classify a tracked symlink without following it outside the project.
+
+    Manifests store content hashes for regular files, so an existing in-project
+    symlink is still reported as modified. Escaping targets are invalid, and
+    dangling in-project targets are missing.
+    """
     try:
         target = path.readlink()
     except OSError:
@@ -131,6 +137,24 @@ def _symlink_target_status(path: Path, project_root_resolved: Path) -> str:
     except OSError:
         return "modified"
     return "modified"
+
+
+def _resolve_project_root_for_status(
+    project_root: Path,
+    findings: list[dict[str, str]],
+) -> Path:
+    try:
+        return project_root.resolve()
+    except (OSError, RuntimeError) as exc:
+        findings.append(
+            _finding(
+                "warning",
+                "project-root-unresolved",
+                f"Could not fully resolve project root: {exc}",
+                suggestion="Check project path permissions and symlinks before relying on manifest path checks.",
+            )
+        )
+        return project_root.absolute()
 
 
 def _is_safe_manifest_key(key: str) -> bool:
@@ -173,7 +197,7 @@ def _manifest_file_status(
             modified.append(rel)
             continue
         if stat.S_ISLNK(path_stat.st_mode):
-            symlink_status = _symlink_target_status(path, project_root_resolved)
+            symlink_status = _tracked_symlink_manifest_status(path, project_root_resolved)
             if symlink_status == "invalid":
                 invalid.append(rel)
                 continue
@@ -249,7 +273,7 @@ def _manifest_suggestion(key: str, default_key: str | None) -> str:
 def build_integration_status_report(project_root: Path) -> dict[str, Any]:
     """Return a machine-readable integration status report for *project_root*."""
     findings: list[dict[str, str]] = []
-    project_root_resolved = project_root.resolve()
+    project_root_resolved = _resolve_project_root_for_status(project_root, findings)
     state, raw_state, error = try_read_integration_json_with_raw(project_root)
     if error is not None:
         findings.append(
@@ -374,7 +398,10 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
                     "Installed integrations are not all declared multi-install safe: "
                     + ", ".join(sorted(unsafe))
                 ),
-                suggestion="Use `specify integration use <key>` to change defaults, or `switch` only when replacing integrations.",
+                suggestion=(
+                    "Use `specify integration use <key>` to change defaults, "
+                    "or `specify integration switch <key>` only when replacing integrations."
+                ),
             )
         )
 

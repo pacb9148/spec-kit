@@ -503,6 +503,25 @@ class TestIntegrationStatus:
         assert invalid == []
         assert valid == ["tracked.md"]
 
+    def test_status_reports_unresolved_project_root_without_crashing(self, copilot_project, monkeypatch):
+        original_resolve = Path.resolve
+        failed = {"done": False}
+
+        def fail_first_project_root_resolve(self, *args, **kwargs):
+            if self == copilot_project and not failed["done"]:
+                failed["done"] = True
+                raise RuntimeError("symlink loop")
+            return original_resolve(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "resolve", fail_first_project_root_resolve)
+
+        result = _run_in_project(copilot_project, ["integration", "status", "--json"])
+
+        assert result.exit_code == 0
+        payload = json.loads(result.output)
+        assert payload["status"] == "warning"
+        assert any(item["code"] == "project-root-unresolved" for item in payload["findings"])
+
     def test_status_treats_resolve_runtime_error_as_invalid_path(self, tmp_path, monkeypatch):
         from specify_cli.integration_status import _manifest_file_status
         from specify_cli.integrations.manifest import IntegrationManifest
@@ -614,6 +633,7 @@ class TestIntegrationStatus:
         assert result.exit_code != 0
         assert "unsafe-multi-install" in result.output
         assert "Multi-install safe: no" in result.output
+        assert "specify integration switch <key>" in result.output
 
     def test_status_treats_unknown_multi_install_as_unsafe(self, claude_project):
         from specify_cli.integrations.manifest import IntegrationManifest
