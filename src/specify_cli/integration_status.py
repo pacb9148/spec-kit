@@ -19,7 +19,7 @@ from .integration_state import (
 from .integrations import INTEGRATION_REGISTRY
 from .integrations.manifest import IntegrationManifest
 
-_MANIFEST_READ_ERRORS = (ValueError, OSError, UnicodeDecodeError)
+_MANIFEST_READ_ERRORS = (ValueError, OSError)
 _MANIFEST_KEY_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _WINDOWS_RESERVED_MANIFEST_BASENAMES = {
     "CON",
@@ -249,7 +249,8 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
 
     assert raw_state is not None
     raw_default_key = default_integration_key(raw_state)
-    raw_installed_is_list = isinstance(raw_state.get("installed_integrations"), list)
+    raw_installed_value = raw_state.get("installed_integrations")
+    raw_installed_is_list = isinstance(raw_installed_value, list)
     raw_installed_keys = (
         installed_integration_keys(raw_state)
         if raw_installed_is_list
@@ -262,7 +263,20 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
         check_installed_keys = raw_installed_keys
     else:
         check_installed_keys = installed_keys
-    recorded_installed_keys = raw_installed_keys if raw_installed_is_list else installed_keys
+    recorded_installed_keys = raw_installed_keys
+    if "installed_integrations" in raw_state and not raw_installed_is_list:
+        findings.append(
+            _finding(
+                "warning",
+                "installed-integrations-invalid",
+                (
+                    "installed_integrations must be a list, "
+                    f"got {type(raw_installed_value).__name__}."
+                ),
+                path=INTEGRATION_JSON,
+                suggestion=f"Fix {INTEGRATION_JSON}, then retry.",
+            )
+        )
     if not installed_keys:
         findings.append(
             _finding(
@@ -454,7 +468,10 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
                 )
             )
 
-    multi_install_safe = None if not check_installed_keys else not (len(check_installed_keys) > 1 and unsafe)
+    if not raw_installed_is_list or not raw_installed_keys:
+        multi_install_safe = None
+    else:
+        multi_install_safe = not (len(check_installed_keys) > 1 and unsafe)
     return _build_report(
         default_key,
         installed_keys,

@@ -198,7 +198,7 @@ class TestIntegrationStatus:
         assert result.exit_code != 0
         assert "integration-state-unreadable" in result.output
         assert "invalid JSON" in result.output
-        assert "Expecting property name" in result.output
+        assert "Detail:" in result.output
         assert "Multi-install safe: unknown" in result.output
         assert "Traceback" not in result.output
 
@@ -216,7 +216,7 @@ class TestIntegrationStatus:
         assert payload["multi_install_safe"] is None
         assert payload["manifest_checked_integrations"] == []
         assert payload["findings"][0]["code"] == "integration-state-unreadable"
-        assert "Expecting property name" in payload["findings"][0]["message"]
+        assert "Detail:" in payload["findings"][0]["message"]
 
     def test_status_reports_supported_schema_for_newer_integration_state(self, copilot_project):
         state_path = copilot_project / ".specify" / "integration.json"
@@ -347,7 +347,29 @@ class TestIntegrationStatus:
         assert payload["manifest_checked_integrations"] == ["speckit"]
         assert payload["multi_install_safe"] is None
         assert [item["code"] for item in payload["findings"]] == [
+            "installed-integrations-invalid",
             "no-installed-integrations",
+        ]
+
+    def test_status_reports_non_list_raw_installed_integrations_with_default(self, copilot_project):
+        state_path = copilot_project / ".specify" / "integration.json"
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        state["default_integration"] = "copilot"
+        state["integration"] = "copilot"
+        state["installed_integrations"] = "copilot"
+        state_path.write_text(json.dumps(state), encoding="utf-8")
+
+        result = _run_in_project(copilot_project, ["integration", "status", "--json"])
+
+        assert result.exit_code == 0
+        payload = json.loads(result.output)
+        assert payload["status"] == "warning"
+        assert payload["installed_integrations"] == ["copilot"]
+        assert payload["recorded_installed_integrations"] == []
+        assert payload["manifest_checked_integrations"] == ["copilot", "speckit"]
+        assert payload["multi_install_safe"] is None
+        assert [item["code"] for item in payload["findings"]] == [
+            "installed-integrations-invalid",
         ]
 
     def test_status_reports_default_integration_not_installed(self, claude_project):
@@ -390,6 +412,7 @@ class TestIntegrationStatus:
         assert payload["installed_integrations"] == ["claude"]
         assert payload["recorded_installed_integrations"] == []
         assert payload["manifest_checked_integrations"] == ["claude", "speckit"]
+        assert payload["multi_install_safe"] is None
         assert payload["manifests"]["claude"]["readable"] is True
         assert any(
             item["code"] == "default-integration-not-installed"
