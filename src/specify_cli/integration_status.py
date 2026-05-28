@@ -63,11 +63,20 @@ def _status(findings: list[dict[str, str]]) -> str:
     return "ok"
 
 
+def _with_error_detail(message: str, error: IntegrationReadError) -> str:
+    if error.detail:
+        return f"{message} Detail: {error.detail}"
+    return message
+
+
 def _integration_state_error_message(error: IntegrationReadError) -> str:
     if error.kind == "decode":
-        return f"{INTEGRATION_JSON} contains invalid JSON or is not valid UTF-8."
+        return _with_error_detail(
+            f"{INTEGRATION_JSON} contains invalid JSON or is not valid UTF-8.",
+            error,
+        )
     if error.kind == "os":
-        return f"Could not read {INTEGRATION_JSON}."
+        return _with_error_detail(f"Could not read {INTEGRATION_JSON}.", error)
     if error.kind == "not_object":
         return f"{INTEGRATION_JSON} must contain a JSON object, got {error.detail}."
     if error.kind == "schema_too_new":
@@ -326,6 +335,7 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
 
     manifest_files_by_path: dict[str, list[str]] = {}
     manifest_summaries: dict[str, dict[str, Any]] = {}
+    attempted_manifest_keys: list[str] = []
     manifest_keys = list(check_installed_keys)
     if _SHARED_MANIFEST_KEY not in manifest_keys:
         manifest_keys.append(_SHARED_MANIFEST_KEY)
@@ -345,6 +355,7 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
             )
             continue
 
+        attempted_manifest_keys.append(key)
         manifest_path = project_root / ".specify" / "integrations" / f"{key}.manifest.json"
         try:
             manifest = IntegrationManifest.load(key, project_root)
@@ -450,7 +461,7 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
         findings,
         manifest_summaries,
         multi_install_safe,
-        manifest_checked_keys=check_installed_keys,
+        manifest_checked_keys=attempted_manifest_keys,
         recorded_installed_keys=recorded_installed_keys,
     )
 

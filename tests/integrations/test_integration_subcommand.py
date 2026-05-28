@@ -184,7 +184,7 @@ class TestIntegrationStatus:
         assert payload["default_integration"] == "copilot"
         assert payload["installed_integrations"] == ["copilot"]
         assert payload["recorded_installed_integrations"] == ["copilot"]
-        assert payload["manifest_checked_integrations"] == ["copilot"]
+        assert payload["manifest_checked_integrations"] == ["copilot", "speckit"]
         assert payload["multi_install_safe"] is True
         assert payload["shared_templates_target_alignment"] == "copilot"
         assert "shared_templates_aligned_to" not in payload
@@ -198,6 +198,7 @@ class TestIntegrationStatus:
         assert result.exit_code != 0
         assert "integration-state-unreadable" in result.output
         assert "invalid JSON" in result.output
+        assert "Expecting property name" in result.output
         assert "Multi-install safe: unknown" in result.output
         assert "Traceback" not in result.output
 
@@ -215,6 +216,7 @@ class TestIntegrationStatus:
         assert payload["multi_install_safe"] is None
         assert payload["manifest_checked_integrations"] == []
         assert payload["findings"][0]["code"] == "integration-state-unreadable"
+        assert "Expecting property name" in payload["findings"][0]["message"]
 
     def test_status_reports_supported_schema_for_newer_integration_state(self, copilot_project):
         state_path = copilot_project / ".specify" / "integration.json"
@@ -273,6 +275,7 @@ class TestIntegrationStatus:
         assert payload["status"] == "warning"
         assert payload["installed_integrations"] == []
         assert payload["multi_install_safe"] is None
+        assert payload["manifest_checked_integrations"] == ["speckit"]
         assert payload["findings"][0]["code"] == "no-installed-integrations"
         assert "speckit" in payload["manifests"]
         assert payload["manifests"]["speckit"]["readable"] is True
@@ -295,6 +298,7 @@ class TestIntegrationStatus:
         payload = json.loads(result.output)
         assert payload["status"] == "error"
         assert payload["installed_integrations"] == []
+        assert payload["manifest_checked_integrations"] == ["speckit"]
         assert payload["unchecked_manifests"] == 1
         assert any(
             item["code"] == "no-installed-integrations"
@@ -340,7 +344,7 @@ class TestIntegrationStatus:
         assert payload["status"] == "warning"
         assert payload["installed_integrations"] == []
         assert payload["recorded_installed_integrations"] == []
-        assert payload["manifest_checked_integrations"] == []
+        assert payload["manifest_checked_integrations"] == ["speckit"]
         assert payload["multi_install_safe"] is None
         assert [item["code"] for item in payload["findings"]] == [
             "no-installed-integrations",
@@ -361,7 +365,7 @@ class TestIntegrationStatus:
         assert payload["default_integration"] == "codex"
         assert payload["installed_integrations"] == ["codex", "claude"]
         assert payload["recorded_installed_integrations"] == ["claude"]
-        assert payload["manifest_checked_integrations"] == ["claude"]
+        assert payload["manifest_checked_integrations"] == ["claude", "speckit"]
         assert any(
             item["code"] == "default-integration-not-installed"
             and "Default integration 'codex' is not listed" in item["message"]
@@ -385,7 +389,7 @@ class TestIntegrationStatus:
         payload = json.loads(result.output)
         assert payload["installed_integrations"] == ["claude"]
         assert payload["recorded_installed_integrations"] == []
-        assert payload["manifest_checked_integrations"] == ["claude"]
+        assert payload["manifest_checked_integrations"] == ["claude", "speckit"]
         assert payload["manifests"]["claude"]["readable"] is True
         assert any(
             item["code"] == "default-integration-not-installed"
@@ -593,6 +597,7 @@ class TestIntegrationStatus:
         assert result.exit_code != 0
         payload = json.loads(result.output)
         assert unsafe_key not in payload["manifests"]
+        assert payload["manifest_checked_integrations"] == ["speckit"]
         assert any(
             item["code"] == "integration-key-invalid"
             and item["integration"] == unsafe_key
