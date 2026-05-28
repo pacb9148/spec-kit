@@ -503,6 +503,19 @@ class TestIntegrationStatus:
         assert invalid == []
         assert valid == ["tracked.md"]
 
+    def test_status_does_not_use_exists_precheck_for_manifest_load(self, copilot_project, monkeypatch):
+        def fail_exists(self):
+            raise AssertionError(f"Path.exists() should not be used for {self}")
+
+        monkeypatch.setattr(Path, "exists", fail_exists)
+
+        result = _run_in_project(copilot_project, ["integration", "status", "--json"])
+
+        assert result.exit_code == 0
+        payload = json.loads(result.output)
+        assert payload["status"] == "ok"
+        assert payload["manifests"]["copilot"]["readable"] is True
+
     def test_status_reports_unresolved_project_root_without_crashing(self, copilot_project, monkeypatch):
         original_resolve = Path.resolve
         failed = {"done": False}
@@ -593,7 +606,7 @@ class TestIntegrationStatus:
         assert "outside-link/secret.txt" in payload["manifests"]["copilot"]["invalid_files"]
         assert "outside-link/secret.txt" not in payload["manifests"]["copilot"]["modified_files"]
 
-    def test_status_reports_tracked_symlink_target_escape_as_invalid(self, tmp_path, copilot_project):
+    def test_status_reports_tracked_symlink_target_escape_as_invalid(self, tmp_path, copilot_project, monkeypatch):
         outside = tmp_path / "outside"
         outside.mkdir()
         outside_file = outside / "secret.txt"
@@ -608,6 +621,16 @@ class TestIntegrationStatus:
             tracked_path.symlink_to(outside_file)
         except OSError as exc:
             pytest.skip(f"symlinks unavailable: {exc}")
+
+        original_stat = Path.stat
+
+        def fail_tracked_symlink_stat(self, *args, **kwargs):
+            follows_symlinks = kwargs.get("follow_symlinks", True)
+            if self == tracked_path and follows_symlinks:
+                raise AssertionError("Path.stat() should not follow tracked symlinks")
+            return original_stat(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "stat", fail_tracked_symlink_stat)
 
         result = _run_in_project(copilot_project, ["integration", "status", "--json"])
 
