@@ -111,18 +111,26 @@ def _safe_manifest_file(
     return candidate
 
 
-def _safe_symlink_target(path: Path, project_root_resolved: Path) -> bool:
+def _symlink_target_status(path: Path, project_root_resolved: Path) -> str:
     try:
         target = path.readlink()
     except OSError:
-        return False
+        return "modified"
 
     target_path = target if target.is_absolute() else path.parent / target
     try:
-        target_path.resolve(strict=False).relative_to(project_root_resolved)
+        resolved_target = target_path.resolve(strict=False)
+        resolved_target.relative_to(project_root_resolved)
     except (OSError, RuntimeError, ValueError):
-        return False
-    return True
+        return "invalid"
+
+    try:
+        resolved_target.lstat()
+    except FileNotFoundError:
+        return "missing"
+    except OSError:
+        return "modified"
+    return "modified"
 
 
 def _is_safe_manifest_key(key: str) -> bool:
@@ -165,17 +173,14 @@ def _manifest_file_status(
             modified.append(rel)
             continue
         if stat.S_ISLNK(path_stat.st_mode):
-            if not _safe_symlink_target(path, project_root_resolved):
+            symlink_status = _symlink_target_status(path, project_root_resolved)
+            if symlink_status == "invalid":
                 invalid.append(rel)
                 continue
             valid.append(rel)
-            try:
-                path.stat()
-            except FileNotFoundError:
+            if symlink_status == "missing":
                 missing.append(rel)
                 continue
-            except OSError:
-                pass
             modified.append(rel)
             continue
         valid.append(rel)
