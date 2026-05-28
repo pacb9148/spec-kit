@@ -185,6 +185,7 @@ class TestIntegrationStatus:
         assert payload["installed_integrations"] == ["copilot"]
         assert payload["recorded_installed_integrations"] == ["copilot"]
         assert payload["manifest_checked_integrations"] == ["copilot"]
+        assert payload["multi_install_safe"] is True
         assert payload["shared_templates_target_alignment"] == "copilot"
         assert "shared_templates_aligned_to" not in payload
         assert payload["findings"] == []
@@ -197,7 +198,23 @@ class TestIntegrationStatus:
         assert result.exit_code != 0
         assert "integration-state-unreadable" in result.output
         assert "invalid JSON" in result.output
+        assert "Multi-install safe: unknown" in result.output
         assert "Traceback" not in result.output
+
+    def test_status_json_reports_unknown_multi_install_safety_when_state_unreadable(
+        self,
+        copilot_project,
+    ):
+        (copilot_project / ".specify" / "integration.json").write_text("{", encoding="utf-8")
+
+        result = _run_in_project(copilot_project, ["integration", "status", "--json"])
+
+        assert result.exit_code != 0
+        payload = json.loads(result.output)
+        assert payload["status"] == "error"
+        assert payload["multi_install_safe"] is None
+        assert payload["manifest_checked_integrations"] == []
+        assert payload["findings"][0]["code"] == "integration-state-unreadable"
 
     def test_status_reports_supported_schema_for_newer_integration_state(self, copilot_project):
         state_path = copilot_project / ".specify" / "integration.json"
@@ -221,6 +238,22 @@ class TestIntegrationStatus:
         assert result.exit_code != 0
         assert "integration-state-missing" in result.output
         assert ".specify/integration.json is missing" in result.output
+        assert "Multi-install safe: unknown" in result.output
+
+    def test_status_json_reports_unknown_multi_install_safety_when_state_missing(
+        self,
+        copilot_project,
+    ):
+        (copilot_project / ".specify" / "integration.json").unlink()
+
+        result = _run_in_project(copilot_project, ["integration", "status", "--json"])
+
+        assert result.exit_code != 0
+        payload = json.loads(result.output)
+        assert payload["status"] == "error"
+        assert payload["multi_install_safe"] is None
+        assert payload["manifest_checked_integrations"] == []
+        assert payload["findings"][0]["code"] == "integration-state-missing"
 
     def test_status_json_reports_no_installed_integrations_as_warning(self, copilot_project):
         state_path = copilot_project / ".specify" / "integration.json"

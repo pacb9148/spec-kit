@@ -1631,7 +1631,12 @@ def _print_integration_status_report(report: dict[str, Any]) -> None:
         f"Default integration: {_rich_escape(str(report.get('default_integration') or 'none'))}"
     )
     console.print(f"Installed integrations: {installed_display if installed else 'none'}")
-    console.print(f"Multi-install safe: {'yes' if report.get('multi_install_safe') else 'no'}")
+    multi_install_safe = report.get("multi_install_safe")
+    if multi_install_safe is None:
+        multi_install_safe_display = "unknown"
+    else:
+        multi_install_safe_display = "yes" if multi_install_safe else "no"
+    console.print(f"Multi-install safe: {multi_install_safe_display}")
     console.print(
         f"Shared templates target alignment: "
         f"{_rich_escape(str(report.get('shared_templates_target_alignment') or 'none'))}"

@@ -139,7 +139,9 @@ intended for CI and coding agents that need stable machine-readable status data;
 it also reports the raw recorded integrations and the integration manifests that
 were checked when state repair heuristics differ from the recorded file.
 The command exits 0 when the report status is `ok` or `warning`; it exits 1
-only when the report status is `error`.
+only when the report status is `error`. In JSON output, `multi_install_safe`
+is `null` when the integration state is missing or unreadable because safety
+could not be evaluated.
 
 ## Integration-Specific Options
 

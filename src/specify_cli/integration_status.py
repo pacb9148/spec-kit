@@ -224,7 +224,7 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
                 suggestion=f"Fix or delete {INTEGRATION_JSON}, then retry.",
             )
         )
-        return _build_report(None, [], findings, {}, True)
+        return _build_report(None, [], findings, {}, None)
 
     if state is None:
         findings.append(
@@ -236,7 +236,7 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
                 suggestion="Run `specify integration install <key>` to install an integration.",
             )
         )
-        return _build_report(None, [], findings, {}, True)
+        return _build_report(None, [], findings, {}, None)
 
     assert raw_state is not None
     raw_default_key = default_integration_key(raw_state)
@@ -456,7 +456,7 @@ def _build_report(
     installed_keys: list[str],
     findings: list[dict[str, str]],
     manifests: dict[str, dict[str, Any]],
-    multi_install_safe: bool,
+    multi_install_safe: bool | None,
     *,
     manifest_checked_keys: list[str] | None = None,
     recorded_installed_keys: list[str] | None = None,
