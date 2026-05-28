@@ -535,6 +535,35 @@ class TestIntegrationStatus:
         assert payload["status"] == "warning"
         assert any(item["code"] == "project-root-unresolved" for item in payload["findings"])
 
+    def test_status_uses_lexical_manifest_paths_when_project_root_resolution_falls_back(self, tmp_path):
+        from specify_cli.integration_status import _manifest_file_status
+        from specify_cli.integrations.manifest import IntegrationManifest
+
+        real_project = tmp_path / "real-project"
+        real_project.mkdir()
+        tracked = real_project / "tracked.md"
+        tracked.write_text("content\n", encoding="utf-8")
+        symlinked_project = tmp_path / "symlinked-project"
+        try:
+            symlinked_project.symlink_to(real_project, target_is_directory=True)
+        except OSError as exc:
+            pytest.skip(f"symlinks unavailable: {exc}")
+
+        manifest = IntegrationManifest("test", real_project, version="test")
+        manifest.record_existing("tracked.md")
+        manifest.project_root = symlinked_project.absolute()
+
+        missing, modified, invalid, valid = _manifest_file_status(
+            manifest,
+            symlinked_project.absolute(),
+            project_root_is_resolved=False,
+        )
+
+        assert missing == []
+        assert modified == []
+        assert invalid == []
+        assert valid == ["tracked.md"]
+
     def test_status_treats_resolve_runtime_error_as_invalid_path(self, tmp_path, monkeypatch):
         from specify_cli.integration_status import _manifest_file_status
         from specify_cli.integrations.manifest import IntegrationManifest
@@ -564,6 +593,17 @@ class TestIntegrationStatus:
         assert modified == []
         assert invalid == ["tracked.md"]
         assert valid == []
+
+    def test_status_does_not_mask_runtime_errors_from_manifest_load(self, copilot_project, monkeypatch):
+        from specify_cli import integration_status as status_module
+
+        def fail_load(key, project_root):
+            raise RuntimeError(f"unexpected manifest loader bug for {key}")
+
+        monkeypatch.setattr(status_module.IntegrationManifest, "load", fail_load)
+
+        with pytest.raises(RuntimeError, match="unexpected manifest loader bug"):
+            status_module.build_integration_status_report(copilot_project)
 
     def test_status_treats_dangling_symlink_as_missing(self, copilot_project):
         manifest_path = copilot_project / ".specify" / "integrations" / "copilot.manifest.json"

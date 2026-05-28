@@ -19,7 +19,7 @@ from .integration_state import (
 from .integrations import INTEGRATION_REGISTRY
 from .integrations.manifest import IntegrationManifest
 
-_MANIFEST_READ_ERRORS = (RuntimeError, ValueError, OSError)
+_MANIFEST_READ_ERRORS = (ValueError, OSError)
 _MANIFEST_KEY_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _WINDOWS_RESERVED_MANIFEST_BASENAMES = {
     "CON",
@@ -99,19 +99,31 @@ def _safe_manifest_file(
     project_root: Path,
     project_root_resolved: Path,
     rel: str,
+    *,
+    project_root_is_resolved: bool = True,
 ) -> Path | None:
     rel_path = Path(rel)
     if rel_path.is_absolute() or ".." in rel_path.parts:
         return None
     candidate = project_root / rel_path
     try:
-        candidate.parent.resolve(strict=False).relative_to(project_root_resolved)
+        candidate_parent = (
+            candidate.parent.resolve(strict=False)
+            if project_root_is_resolved
+            else candidate.parent.absolute()
+        )
+        candidate_parent.relative_to(project_root_resolved)
     except (OSError, RuntimeError, ValueError):
         return None
     return candidate
 
 
-def _tracked_symlink_manifest_status(path: Path, project_root_resolved: Path) -> str:
+def _tracked_symlink_manifest_status(
+    path: Path,
+    project_root_resolved: Path,
+    *,
+    project_root_is_resolved: bool = True,
+) -> str:
     """Classify a tracked symlink without following it outside the project.
 
     Manifests store content hashes for regular files, so an existing in-project
@@ -125,13 +137,17 @@ def _tracked_symlink_manifest_status(path: Path, project_root_resolved: Path) ->
 
     target_path = target if target.is_absolute() else path.parent / target
     try:
-        resolved_target = target_path.resolve(strict=False)
-        resolved_target.relative_to(project_root_resolved)
+        contained_target = (
+            target_path.resolve(strict=False)
+            if project_root_is_resolved
+            else target_path.absolute()
+        )
+        contained_target.relative_to(project_root_resolved)
     except (OSError, RuntimeError, ValueError):
         return "invalid"
 
     try:
-        resolved_target.lstat()
+        contained_target.lstat()
     except FileNotFoundError:
         return "missing"
     except OSError:
@@ -142,9 +158,9 @@ def _tracked_symlink_manifest_status(path: Path, project_root_resolved: Path) ->
 def _resolve_project_root_for_status(
     project_root: Path,
     findings: list[dict[str, str]],
-) -> Path:
+) -> tuple[Path, bool]:
     try:
-        return project_root.resolve()
+        return project_root.resolve(), True
     except (OSError, RuntimeError) as exc:
         findings.append(
             _finding(
@@ -154,7 +170,7 @@ def _resolve_project_root_for_status(
                 suggestion="Check project path permissions and symlinks before relying on manifest path checks.",
             )
         )
-        return project_root.absolute()
+        return project_root.absolute(), False
 
 
 def _is_safe_manifest_key(key: str) -> bool:
@@ -175,6 +191,8 @@ def _is_safe_manifest_key(key: str) -> bool:
 def _manifest_file_status(
     manifest: IntegrationManifest,
     project_root_resolved: Path,
+    *,
+    project_root_is_resolved: bool = True,
 ) -> tuple[list[str], list[str], list[str], list[str]]:
     missing: list[str] = []
     modified: list[str] = []
@@ -182,7 +200,12 @@ def _manifest_file_status(
     valid: list[str] = []
 
     for rel, expected_hash in manifest.files.items():
-        path = _safe_manifest_file(manifest.project_root, project_root_resolved, rel)
+        path = _safe_manifest_file(
+            manifest.project_root,
+            project_root_resolved,
+            rel,
+            project_root_is_resolved=project_root_is_resolved,
+        )
         if path is None:
             invalid.append(rel)
             continue
@@ -197,7 +220,11 @@ def _manifest_file_status(
             modified.append(rel)
             continue
         if stat.S_ISLNK(path_stat.st_mode):
-            symlink_status = _tracked_symlink_manifest_status(path, project_root_resolved)
+            symlink_status = _tracked_symlink_manifest_status(
+                path,
+                project_root_resolved,
+                project_root_is_resolved=project_root_is_resolved,
+            )
             if symlink_status == "invalid":
                 invalid.append(rel)
                 continue
@@ -273,7 +300,10 @@ def _manifest_suggestion(key: str, default_key: str | None) -> str:
 def build_integration_status_report(project_root: Path) -> dict[str, Any]:
     """Return a machine-readable integration status report for *project_root*."""
     findings: list[dict[str, str]] = []
-    project_root_resolved = _resolve_project_root_for_status(project_root, findings)
+    project_root_resolved, project_root_is_resolved = _resolve_project_root_for_status(
+        project_root,
+        findings,
+    )
     state, raw_state, error = try_read_integration_json_with_raw(project_root)
     if error is not None:
         findings.append(
@@ -469,6 +499,7 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
         missing, modified, invalid, valid_files = _manifest_file_status(
             manifest,
             project_root_resolved,
+            project_root_is_resolved=project_root_is_resolved,
         )
         manifest_summaries[key] = _manifest_summary(
             manifest_path,

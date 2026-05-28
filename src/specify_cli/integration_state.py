@@ -90,7 +90,12 @@ def try_read_integration_json(
 def try_read_integration_json_with_raw(
     project_root: Path,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, IntegrationReadError | None]:
-    """Parse ``integration.json`` and return normalized plus raw state."""
+    """Parse ``integration.json`` and return normalized plus raw state.
+
+    Returns ``(normalized_state, raw_state, None)`` when the file is readable,
+    ``(None, None, None)`` when it is absent, and ``(None, None, error)`` for
+    parse, schema, encoding, or filesystem failures.
+    """
     data, error = _read_integration_json_data(project_root)
     if data is None:
         return None, None, error
