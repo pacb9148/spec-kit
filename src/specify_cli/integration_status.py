@@ -106,9 +106,23 @@ def _safe_manifest_file(
     candidate = project_root / rel_path
     try:
         candidate.parent.resolve(strict=False).relative_to(project_root_resolved)
-    except (OSError, ValueError):
+    except (OSError, RuntimeError, ValueError):
         return None
     return candidate
+
+
+def _safe_symlink_target(path: Path, project_root_resolved: Path) -> bool:
+    try:
+        target = path.readlink()
+    except OSError:
+        return False
+
+    target_path = target if target.is_absolute() else path.parent / target
+    try:
+        target_path.resolve(strict=False).relative_to(project_root_resolved)
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return True
 
 
 def _is_safe_manifest_key(key: str) -> bool:
@@ -140,16 +154,21 @@ def _manifest_file_status(
         if path is None:
             invalid.append(rel)
             continue
-        valid.append(rel)
         try:
             path_stat = path.lstat()
         except FileNotFoundError:
+            valid.append(rel)
             missing.append(rel)
             continue
         except OSError:
+            valid.append(rel)
             modified.append(rel)
             continue
         if stat.S_ISLNK(path_stat.st_mode):
+            if not _safe_symlink_target(path, project_root_resolved):
+                invalid.append(rel)
+                continue
+            valid.append(rel)
             try:
                 path.stat()
             except FileNotFoundError:
@@ -159,6 +178,7 @@ def _manifest_file_status(
                 pass
             modified.append(rel)
             continue
+        valid.append(rel)
         if not stat.S_ISREG(path_stat.st_mode):
             modified.append(rel)
             continue
@@ -214,7 +234,10 @@ def _manifest_suggestion(key: str, default_key: str | None) -> str:
             return f"Run `specify integration upgrade {default_key}` to regenerate shared managed files."
         return "Run `specify init --here --force` to regenerate shared managed files."
     if key not in INTEGRATION_REGISTRY:
-        return f"Upgrade Spec Kit, or remove the stale integration metadata from {INTEGRATION_JSON}."
+        return (
+            "Upgrade Spec Kit, reinstall with a supported CLI version, "
+            f"or remove the stale integration entry from {INTEGRATION_JSON}."
+        )
     return f"Run `specify integration upgrade {key}` or reinstall the integration."
 
 
@@ -323,7 +346,10 @@ def build_integration_status_report(project_root: Path) -> dict[str, Any]:
                     "unknown-integration",
                     f"Integration '{key}' is installed but is not known to this CLI.",
                     integration=key,
-                    suggestion="Upgrade Spec Kit, or uninstall the stale integration metadata.",
+                    suggestion=(
+                        "Upgrade Spec Kit, reinstall with a supported CLI version, "
+                        f"or remove the stale integration entry from {INTEGRATION_JSON}."
+                    ),
                 )
             )
 

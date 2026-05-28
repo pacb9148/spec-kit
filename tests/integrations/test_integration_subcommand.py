@@ -503,6 +503,36 @@ class TestIntegrationStatus:
         assert invalid == []
         assert valid == ["tracked.md"]
 
+    def test_status_treats_resolve_runtime_error_as_invalid_path(self, tmp_path, monkeypatch):
+        from specify_cli.integration_status import _manifest_file_status
+        from specify_cli.integrations.manifest import IntegrationManifest
+
+        project = tmp_path / "proj"
+        project.mkdir()
+        tracked = project / "tracked.md"
+        tracked.write_text("content\n", encoding="utf-8")
+        manifest = IntegrationManifest("test", project, version="test")
+        manifest.record_existing("tracked.md")
+        project_root_resolved = project.resolve()
+        original_resolve = Path.resolve
+
+        def fail_project_parent_resolve(self, *args, **kwargs):
+            if self == project:
+                raise RuntimeError("symlink loop")
+            return original_resolve(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "resolve", fail_project_parent_resolve)
+
+        missing, modified, invalid, valid = _manifest_file_status(
+            manifest,
+            project_root_resolved,
+        )
+
+        assert missing == []
+        assert modified == []
+        assert invalid == ["tracked.md"]
+        assert valid == []
+
     def test_status_treats_dangling_symlink_as_missing(self, copilot_project):
         manifest_path = copilot_project / ".specify" / "integrations" / "copilot.manifest.json"
         tracked_files = json.loads(manifest_path.read_text(encoding="utf-8"))["files"]
@@ -544,6 +574,30 @@ class TestIntegrationStatus:
         assert "outside-link/secret.txt" in payload["manifests"]["copilot"]["invalid_files"]
         assert "outside-link/secret.txt" not in payload["manifests"]["copilot"]["modified_files"]
 
+    def test_status_reports_tracked_symlink_target_escape_as_invalid(self, tmp_path, copilot_project):
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        outside_file = outside / "secret.txt"
+        outside_file.write_text("outside project\n", encoding="utf-8")
+
+        manifest_path = copilot_project / ".specify" / "integrations" / "copilot.manifest.json"
+        tracked_files = json.loads(manifest_path.read_text(encoding="utf-8"))["files"]
+        first_rel = next(iter(tracked_files))
+        tracked_path = copilot_project / first_rel
+        tracked_path.unlink()
+        try:
+            tracked_path.symlink_to(outside_file)
+        except OSError as exc:
+            pytest.skip(f"symlinks unavailable: {exc}")
+
+        result = _run_in_project(copilot_project, ["integration", "status", "--json"])
+
+        assert result.exit_code != 0
+        payload = json.loads(result.output)
+        assert payload["invalid_manifest_paths"] == 1
+        assert first_rel in payload["manifests"]["copilot"]["invalid_files"]
+        assert first_rel not in payload["manifests"]["copilot"]["modified_files"]
+
     def test_status_reports_unsafe_multi_install_combination(self, copilot_project):
         from specify_cli.integrations.manifest import IntegrationManifest
 
@@ -577,6 +631,7 @@ class TestIntegrationStatus:
         assert result.exit_code != 0
         assert "unknown-integration" in result.output
         assert "unsafe-multi-install" in result.output
+        assert "remove the stale integration entry" in result.output
         assert "Multi-install safe: no" in result.output
 
     def test_status_gives_actionable_suggestion_for_unknown_manifest(self, claude_project):
@@ -595,7 +650,7 @@ class TestIntegrationStatus:
             item for item in payload["findings"]
             if item["code"] == "manifest-missing" and item["integration"] == "mystery"
         )
-        assert "remove the stale integration metadata" in manifest_finding["suggestion"]
+        assert "remove the stale integration entry" in manifest_finding["suggestion"]
         assert "integration upgrade mystery" not in manifest_finding["suggestion"]
 
     def test_status_rejects_unsafe_integration_keys_before_manifest_lookup(self, tmp_path, claude_project):
