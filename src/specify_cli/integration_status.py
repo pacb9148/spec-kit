@@ -137,17 +137,17 @@ def _tracked_symlink_manifest_status(
 
     target_path = target if target.is_absolute() else path.parent / target
     try:
-        contained_target = (
-            target_path.resolve(strict=False)
+        contained_parent = (
+            target_path.parent.resolve(strict=False)
             if project_root_is_resolved
-            else target_path.absolute()
+            else target_path.parent.absolute()
         )
-        contained_target.relative_to(project_root_resolved)
+        contained_parent.relative_to(project_root_resolved)
     except (OSError, RuntimeError, ValueError):
         return "invalid"
 
     try:
-        contained_target.lstat()
+        target_path.lstat()
     except FileNotFoundError:
         return "missing"
     except OSError:
