@@ -219,7 +219,13 @@ def _manifest_file_status(
             valid.append(rel)
             modified.append(rel)
             continue
-        if stat.S_ISLNK(path_stat.st_mode):
+        is_symlink = stat.S_ISLNK(path_stat.st_mode)
+        if not is_symlink:
+            try:
+                is_symlink = path.is_symlink()
+            except OSError:
+                is_symlink = False
+        if is_symlink:
             symlink_status = _tracked_symlink_manifest_status(
                 path,
                 project_root_resolved,
